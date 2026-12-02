@@ -1,0 +1,122 @@
+/* Scoped connection evidence console, sharing PairShell's offline palette. */
+.connection-diagnostics{--diag-bg:#151e2e;--diag-panel:#1b273a;--diag-line:#3a4c65;--diag-text:#f0f6ff;--diag-muted:#a4b4ca;--diag-blue:#a8c1ff;--diag-teal:#47d8c8;--diag-red:#ffadb5;box-sizing:border-box;width:min(1120px,96vw);max-width:96vw;max-height:90vh;padding:0;border:1px solid var(--diag-line);border-radius:14px;background:var(--diag-bg);color:var(--diag-text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;box-shadow:0 24px 80px #0008;overflow:hidden;user-select:text}
+.connection-diagnostics::backdrop{background:#07101ccc;backdrop-filter:blur(3px)}
+.connection-diagnostics[open]{display:flex;flex-direction:column}
+.connection-diagnostics *{box-sizing:border-box}
+.connection-diagnostics [hidden]{display:none!important}
+.connection-diagnostics h2,.connection-diagnostics h3,.connection-diagnostics h4,.connection-diagnostics p{margin:0}
+.connection-diagnostics h2{font-size:24px;line-height:1.3;letter-spacing:.01em;font-weight:650}
+.connection-diagnostics h3{font-size:17px;font-weight:650}
+.connection-diagnostics h4{font-size:14px;font-weight:650;margin:16px 0 10px}
+.connection-diagnostics .diag-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 26px 20px;border-bottom:1px solid var(--diag-line);flex:0 0 auto;background:var(--diag-bg)}
+.connection-diagnostics .diag-eyebrow{font-size:12px;letter-spacing:.08em;color:var(--diag-teal);margin-bottom:8px}
+.connection-diagnostics .diag-heading button{flex:0 0 auto}
+.connection-diagnostics .diag-heading button span{font-size:20px;margin-left:8px;line-height:1}
+.connection-diagnostics .diag-content{padding:20px 26px 28px;overflow:auto;min-height:0;overscroll-behavior:contain}
+.connection-diagnostics .diag-intro{color:var(--diag-muted);margin-bottom:18px;max-width:850px}
+.connection-diagnostics button,.connection-diagnostics select,.connection-diagnostics textarea{font:inherit;border:1px solid var(--diag-line);border-radius:7px;background:var(--diag-panel);color:var(--diag-text);min-height:44px;max-width:100%;margin:0;box-shadow:none}
+.connection-diagnostics button{padding:8px 13px;cursor:pointer;white-space:nowrap;line-height:1.4}
+.connection-diagnostics button:hover:not(:disabled){background:#293c56;border-color:#628bff}
+.connection-diagnostics button:disabled{opacity:.5;cursor:default}
+.connection-diagnostics button:focus-visible,.connection-diagnostics select:focus-visible,.connection-diagnostics textarea:focus-visible,.connection-diagnostics summary:focus-visible,.connection-diagnostics pre:focus-visible{outline:2px solid var(--diag-blue);outline-offset:3px}
+.connection-diagnostics .diag-primary{background:#365bb6;border-color:#628bff;color:#fff}
+.connection-diagnostics .diag-primary:hover:not(:disabled){background:#456dd0}
+.connection-diagnostics select{padding:8px 32px 8px 10px;min-width:180px;cursor:pointer}
+.connection-diagnostics .diag-toolbar{display:flex;align-items:flex-end;flex-wrap:wrap;gap:9px;margin-bottom:9px}
+.connection-diagnostics .diag-mode-label{display:grid;gap:5px;font-size:12px;color:var(--diag-muted)}
+.connection-diagnostics .diag-mode-label select{font-size:14px;color:var(--diag-text)}
+.connection-diagnostics .diag-muted{font-size:12px;line-height:1.7;color:var(--diag-muted)}
+.connection-diagnostics .diag-feedback{color:var(--diag-teal);min-height:22px;margin:4px 0 10px;overflow-wrap:anywhere}
+.connection-diagnostics .diag-error{padding:9px 12px;border:1px solid #965763;border-radius:7px;color:var(--diag-red);background:#462b3a;margin:4px 0 14px;overflow-wrap:anywhere}
+.connection-diagnostics .diag-section-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 12px}
+.connection-diagnostics .diag-table-wrap{border:1px solid var(--diag-line);border-radius:8px;overflow:auto;max-width:100%;overscroll-behavior:contain}
+.connection-diagnostics table{border-collapse:collapse;text-align:left;width:100%;margin:0;white-space:nowrap;table-layout:auto;background:transparent;font-size:12px}
+.connection-diagnostics th{font-weight:600;color:var(--diag-muted);font-size:12px;padding:11px 12px;background:#1b273a;border-bottom:1px solid var(--diag-line)}
+.connection-diagnostics td{padding:10px 12px;border-bottom:1px solid #304159;vertical-align:middle;color:var(--diag-text)}
+.connection-diagnostics tr:last-child td{border-bottom:0}
+.connection-diagnostics .diag-matrix td:first-child{min-width:245px;white-space:normal}
+.connection-diagnostics .diag-matrix strong{display:block;font-size:13px;font-weight:600}
+.connection-diagnostics .diag-matrix small{display:block;color:var(--diag-muted);font-size:12px;margin-top:2px;line-height:1.5}
+.connection-diagnostics .diag-number,.connection-diagnostics .diag-run-meta,.connection-diagnostics .diag-ledger time,.connection-diagnostics .diag-ledger code,.connection-diagnostics .diag-samples-wrap table{font-family:"Cascadia Mono","SFMono-Regular",Consolas,monospace;font-variant-numeric:tabular-nums}
+.connection-diagnostics .diag-badge{display:inline-block;border:1px solid #52647e;border-radius:5px;padding:2px 7px;font-size:12px;line-height:1.65;white-space:nowrap}
+.connection-diagnostics .diag-success{color:#80eadb;background:#143d3e;border-color:#367a75}
+.connection-diagnostics .diag-failed{color:#ffc0c7;background:#4c2a39;border-color:#996172}
+.connection-diagnostics .diag-pending{color:#c5d6ff;background:#253e6a;border-color:#587bb8}
+.connection-diagnostics .diag-untested,.connection-diagnostics .diag-muted.diag-badge{color:var(--diag-muted);background:#233043}
+.connection-diagnostics .diag-link{padding:4px 8px;min-height:44px;background:transparent;color:var(--diag-blue);border-color:transparent}
+.connection-diagnostics .diag-live{margin:0 0 26px;padding-bottom:24px;border-bottom:1px solid var(--diag-line)}
+.connection-diagnostics .diag-live .diag-eyebrow{margin-bottom:3px}
+.connection-diagnostics .diag-live-status{font-size:12px;color:var(--diag-teal);max-width:100%}
+.connection-diagnostics .diag-live-summary{display:grid;grid-template-columns:1fr 1fr 2fr;gap:10px;margin-bottom:14px}
+.connection-diagnostics .diag-live-summary>div{padding:12px 14px;border:1px solid var(--diag-line);border-radius:8px;background:var(--diag-panel);min-width:0}
+.connection-diagnostics .diag-live-summary span{display:block;color:var(--diag-muted);font-size:12px;margin-bottom:4px}
+.connection-diagnostics .diag-live-summary strong{display:block;font-size:17px;line-height:1.4;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.connection-diagnostics .diag-live-table td:first-child{min-width:170px}
+.connection-diagnostics .diag-live-table strong{display:block;font-weight:600;font-size:13px}
+.connection-diagnostics .diag-live-table small{display:block;color:var(--diag-muted);font-size:11px;line-height:1.5;white-space:normal;max-width:210px;margin-top:4px;overflow-wrap:anywhere}
+.connection-diagnostics .diag-live-table td:nth-child(2){min-width:135px}
+@media(max-width:600px){.connection-diagnostics .diag-live-summary{grid-template-columns:1fr 1fr}.connection-diagnostics .diag-live-summary>div:last-child{grid-column:1/-1}.connection-diagnostics .diag-live-status{width:100%}}
+.connection-diagnostics .diag-boundary{margin-top:10px;max-width:950px}
+.connection-diagnostics .diag-run-section{margin-top:28px;padding-top:22px;border-top:1px solid var(--diag-line)}
+.connection-diagnostics .diag-run-picker{display:flex;align-items:center;gap:8px;color:var(--diag-muted);font-size:12px;margin-left:auto}
+.connection-diagnostics .diag-run-picker select{max-width:420px;font-size:12px}
+.connection-diagnostics .diag-empty{padding:28px 18px;background:var(--diag-panel);border:1px dashed var(--diag-line);border-radius:8px;color:var(--diag-muted);text-align:center;white-space:normal}
+.connection-diagnostics .diag-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border:1px solid var(--diag-line);border-radius:8px;overflow:hidden;background:var(--diag-line)}
+.connection-diagnostics .diag-summary>div{padding:12px 14px;background:var(--diag-panel);min-width:0}
+.connection-diagnostics .diag-summary span{display:block;font-size:12px;color:var(--diag-muted);margin-bottom:5px}
+.connection-diagnostics .diag-summary strong{display:block;font-size:16px;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.connection-diagnostics .diag-run-meta{font-size:11px;color:var(--diag-muted);margin-top:9px;overflow-wrap:anywhere;line-height:1.7}
+.connection-diagnostics .diag-ledger{list-style:none;margin:0;padding:0;border-left:2px solid #426b83}
+.connection-diagnostics .diag-ledger li{display:grid;grid-template-columns:175px 220px minmax(0,1fr);gap:8px;padding:8px 10px 8px 14px;border-bottom:1px solid #2c3b51;position:relative;line-height:1.6;font-size:12px}
+.connection-diagnostics .diag-ledger li:before{content:"";position:absolute;left:-5px;top:16px;width:8px;height:8px;border-radius:50%;background:var(--diag-teal)}
+.connection-diagnostics .diag-ledger time{color:var(--diag-muted);font-size:11px;white-space:nowrap}
+.connection-diagnostics .diag-ledger code{font-size:11px;color:var(--diag-blue);overflow-wrap:anywhere}
+.connection-diagnostics .diag-ledger span{overflow-wrap:anywhere}
+.connection-diagnostics .diag-ledger .diag-event-error{color:var(--diag-red)}
+.connection-diagnostics .diag-ledger .diag-event-error:before{background:var(--diag-red)}
+.connection-diagnostics .diag-failure{padding:10px 12px;background:#422b37;border-left:3px solid var(--diag-red);margin-top:10px;color:var(--diag-red);overflow-wrap:anywhere}
+.connection-diagnostics .diag-detail-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);gap:24px;align-items:start}
+.connection-diagnostics .diag-samples-wrap{max-height:240px;margin:8px 0}
+.connection-diagnostics .diag-samples-wrap thead{position:sticky;top:0;z-index:1}
+.connection-diagnostics .diag-issues{color:var(--diag-muted);font-size:12px;max-height:160px;overflow:auto;margin-bottom:10px}
+.connection-diagnostics .diag-issues p{margin-bottom:8px;border-left:2px solid var(--diag-line);padding-left:9px}
+.connection-diagnostics .diag-issues time{display:block;color:var(--diag-muted);font-size:11px;margin-bottom:3px}
+.connection-diagnostics .diag-issues span{display:block;color:var(--diag-text);white-space:pre-wrap;overflow-wrap:anywhere}
+.connection-diagnostics .diag-notes label{display:block;margin-bottom:7px;font-size:12px;color:var(--diag-muted)}
+.connection-diagnostics textarea{display:block;width:100%;resize:vertical;min-height:90px;padding:10px 11px;margin:0 0 10px;user-select:text}
+.connection-diagnostics .diag-notes>p{margin-top:8px}
+.connection-diagnostics .diag-raw{margin-top:20px;border:1px solid var(--diag-line);border-radius:8px;padding:10px 12px}
+.connection-diagnostics summary{cursor:pointer;font-size:12px;min-height:24px;line-height:24px;color:var(--diag-blue)}
+.connection-diagnostics pre{font:12px/1.65 "Cascadia Mono","SFMono-Regular",Consolas,monospace;background:#0e1724;border:1px solid var(--diag-line);border-radius:6px;padding:12px;margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;user-select:text;color:var(--diag-text)}
+.connection-diagnostics .diag-manual{margin-top:18px;padding:12px;border:1px solid #8d744a;border-radius:8px;background:#352e24}
+.connection-diagnostics .diag-manual p{font-size:12px;margin:8px 0;color:#f2d9ac}
+.connection-diagnostics .diag-manual textarea{font:11px/1.6 "Cascadia Mono",Consolas,monospace;min-height:160px}
+#route-status[aria-haspopup=dialog]{cursor:pointer}
+#route-status[aria-haspopup=dialog]:focus-visible{outline:2px solid #a8c1ff;outline-offset:3px}
+@media(max-width:800px){.connection-diagnostics .diag-detail-grid{grid-template-columns:1fr;gap:8px}.connection-diagnostics .diag-ledger li{grid-template-columns:165px minmax(0,1fr)}.connection-diagnostics .diag-ledger li>span{grid-column:1/-1}.connection-diagnostics .diag-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.connection-diagnostics .diag-run-picker{margin-left:0}.connection-diagnostics .diag-run-picker select{max-width:calc(90vw - 130px)}}
+@media(max-width:500px){.connection-diagnostics{width:96vw;max-height:94vh;border-radius:9px}.connection-diagnostics .diag-heading{padding:16px;gap:10px}.connection-diagnostics h2{font-size:19px}.connection-diagnostics .diag-content{padding:16px}.connection-diagnostics .diag-toolbar{gap:7px}.connection-diagnostics .diag-mode-label{flex-basis:100%}.connection-diagnostics .diag-mode-label select{width:100%}.connection-diagnostics .diag-run-picker{flex-basis:100%;flex-wrap:wrap}.connection-diagnostics .diag-run-picker select{max-width:100%;width:100%;min-width:0}.connection-diagnostics .diag-ledger li{grid-template-columns:minmax(0,1fr);gap:2px}.connection-diagnostics .diag-ledger li>span{grid-column:auto}.connection-diagnostics .diag-summary strong{font-size:14px}}
+@media(prefers-reduced-motion:no-preference){.connection-diagnostics button{transition:background .12s,border-color .12s}}
+
+.connection-diagnostics .diag-next-step{margin-top:10px;padding:10px 12px;border:1px solid #426b83;border-radius:7px;background:#1b2e41;color:#c4d9f0;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+
+.connection-diagnostics .diag-network{margin-top:22px;padding-top:2px}
+.connection-diagnostics .diag-network h4{margin:0;font-size:15px}
+.connection-diagnostics .diag-network h5{font-size:13px;font-weight:650;margin:0;color:var(--diag-text)}
+.connection-diagnostics .diag-network-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.connection-diagnostics .diag-network-card{border:1px solid var(--diag-line);border-radius:8px;padding:14px;background:var(--diag-panel);min-width:0}
+.connection-diagnostics .diag-network-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.connection-diagnostics .diag-network-card>.diag-muted{font-size:11px;overflow-wrap:anywhere;min-height:36px}
+.connection-diagnostics .diag-network-fields{display:grid;grid-template-columns:130px minmax(0,1fr);gap:7px 10px;margin:10px 0 0;font-size:12px;line-height:1.65}
+.connection-diagnostics .diag-network-fields dt{color:var(--diag-muted)}
+.connection-diagnostics .diag-network-fields dd{margin:0;overflow-wrap:anywhere;color:var(--diag-text);font-variant-numeric:tabular-nums}
+.connection-diagnostics .diag-network-scope{margin-top:10px}
+.connection-diagnostics .diag-network-warning{font-size:12px;color:#f2d9ac;margin-top:12px;padding:8px 10px;background:#3a3328;border-radius:5px;overflow-wrap:anywhere}
+.connection-diagnostics .diag-network-evidence{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;border:1px solid var(--diag-line);border-radius:8px;margin-top:12px;padding:13px 14px;background:#122031}
+.connection-diagnostics .diag-network-evidence ul{padding-left:18px;margin:8px 0 0;color:var(--diag-muted);font-size:12px;line-height:1.7}
+.connection-diagnostics .diag-network-evidence li{margin-bottom:7px;overflow-wrap:anywhere}
+.connection-diagnostics .diag-ledger-heading{margin-top:22px;margin-bottom:10px}
+.connection-diagnostics .diag-ledger-heading h4{margin:0}
+.connection-diagnostics .diag-role-filter{display:flex;align-items:center;gap:8px;color:var(--diag-muted);font-size:12px}
+.connection-diagnostics .diag-role-filter select{min-width:130px;font-size:12px}
+@media(max-width:800px){.connection-diagnostics .diag-network-cards,.connection-diagnostics .diag-network-evidence{grid-template-columns:1fr}.connection-diagnostics .diag-network-card>.diag-muted{min-height:0}}
+@media(max-width:500px){.connection-diagnostics .diag-network-card{padding:12px}.connection-diagnostics .diag-network-fields{grid-template-columns:104px minmax(0,1fr);gap:6px 8px}.connection-diagnostics .diag-network-card-heading{align-items:flex-start}.connection-diagnostics .diag-role-filter{flex-wrap:wrap}}

@@ -46,6 +46,7 @@ func TestLeaseRenewsImmediatelyWhileConsentPending(t *testing.T) {
 }
 
 func TestCustomerCanReturnPendingGateBeforeConsent(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
 	srv := httptest.NewTLSServer(server.New(server.Config{CreateToken: "create"}))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)

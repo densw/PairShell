@@ -32,6 +32,12 @@ type coordinator struct {
 	clock                 pairing.ServerClock
 	route                 atomic.Pointer[routeSource]
 	useTailcat            bool
+	transportMode         string
+	diagnostics           *transportDiagnostics
+	connectionStarted     time.Time
+	failureRecorded       bool
+	peerNetworkTelemetry  bool
+	networkEvents         networkEventQueue
 	base, token, id, role string
 	client                *http.Client
 	secret                []byte
@@ -39,16 +45,20 @@ type coordinator struct {
 	auth                  pairing.SignalAuthenticator
 	queue                 []envelope
 	mu                    sync.Mutex
+	probeSignal           *liveProbeSignal
 }
 type envelope struct {
 	Signal pairing.Signal `json:"signal"`
 	MAC    []byte         `json:"mac"`
 }
 type hello struct {
-	Key                 ed25519.PublicKey `json:"key"`
-	Challenge           []byte            `json:"challenge"`
-	VerificationVersion int               `json:"verification_version"`
-	Transport           string            `json:"transport,omitempty"`
+	Key                     ed25519.PublicKey `json:"key"`
+	Challenge               []byte            `json:"challenge"`
+	VerificationVersion     int               `json:"verification_version"`
+	Transport               string            `json:"transport,omitempty"`
+	DiagnosticVersion       int               `json:"diagnostic_version,omitempty"`
+	DiagnosticMode          string            `json:"diagnostic_mode,omitempty"`
+	NetworkTelemetryVersion int               `json:"network_telemetry_version,omitempty"`
 }
 
 const verificationVersion = 2
@@ -114,6 +124,7 @@ func Create(ctx context.Context, base, deploy string, client *http.Client) (*Mer
 		}
 	}
 	c := &coordinator{base: strings.TrimRight(base, "/"), id: i.SessionID, token: deploy, client: client, role: "merchant", secret: i.Secret}
+	c.captureDiagnostics(ctx)
 	raw, _ := json.Marshal(struct {
 		ID  string `json:"session_id"`
 		Key string `json:"key"`
@@ -139,6 +150,9 @@ func Create(ctx context.Context, base, deploy string, client *http.Client) (*Mer
 	return &Merchant{i, key, c}, nil
 }
 func (c *coordinator) send(ctx context.Context, kind string, value any) error {
+	if c.probeSignal != nil {
+		return c.probeSignal.Send(ctx, kind, value)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	payload, e := json.Marshal(value)
@@ -151,29 +165,48 @@ func (c *coordinator) send(ctx context.Context, kind string, value any) error {
 	if e != nil {
 		return e
 	}
-	return c.call(ctx, "/v1/signal", envelope{s, mac}, nil)
+	err := c.call(ctx, "/v1/signal", envelope{s, mac}, nil)
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 func (c *coordinator) receive(ctx context.Context, kind string, out any) error {
+	signal, err := c.receiveSignal(ctx)
+	if err != nil {
+		return err
+	}
+	if signal.Type != kind {
+		return errors.New("unexpected authenticated signal")
+	}
+	return json.Unmarshal(signal.Payload, out)
+}
+
+// receiveSignal preserves authentication and sequence checks for every phase.
+func (c *coordinator) receiveSignal(ctx context.Context) (pairing.Signal, error) {
+	if c.probeSignal != nil {
+		return c.probeSignal.next(ctx)
+	}
 	for {
 		if len(c.queue) > 0 {
 			f := c.queue[0]
 			c.queue = c.queue[1:]
 			if e := c.auth.Verify(f.Signal, f.MAC); e != nil {
-				return e
+				return pairing.Signal{}, e
 			}
-			if f.Signal.Type != kind {
-				return errors.New("unexpected authenticated signal")
-			}
-			return json.Unmarshal(f.Signal.Payload, out)
+			return f.Signal, nil
 		}
 		var messages []server.Message
 		if e := c.call(ctx, "/v1/poll", nil, &messages); e != nil {
-			return e
+			if ctx.Err() != nil {
+				return pairing.Signal{}, ctx.Err()
+			}
+			return pairing.Signal{}, e
 		}
 		for _, m := range messages {
 			var f envelope
 			if m.Role != c.auth.PeerRole || json.Unmarshal(m.Data, &f) != nil {
-				return errors.New("PAIRING_MISMATCH")
+				return pairing.Signal{}, errors.New("PAIRING_MISMATCH")
 			}
 			c.queue = append(c.queue, f)
 		}
@@ -183,14 +216,19 @@ func (c *coordinator) receive(ctx context.Context, kind string, out any) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return ctx.Err()
+				return pairing.Signal{}, ctx.Err()
 			case <-timer.C:
 			}
 		}
 	}
 }
-func (c *coordinator) handshake(ctx context.Context, i pairing.Invite, key ed25519.PrivateKey) (pairing.Transcript, error) {
-	var tr pairing.Transcript
+func (c *coordinator) handshake(ctx context.Context, i pairing.Invite, key ed25519.PrivateKey) (tr pairing.Transcript, err error) {
+	c.recordConnection("pairing", "", "authenticated pairing started", nil)
+	defer func() {
+		if err != nil {
+			c.recordConnection("failure", "", "authenticated pairing failed", err)
+		}
+	}()
 	challenge := make([]byte, 32)
 	if _, e := rand.Read(challenge); e != nil {
 		return tr, e
@@ -199,9 +237,12 @@ func (c *coordinator) handshake(ctx context.Context, i pairing.Invite, key ed255
 	if mode != "" && mode != "webrtc" && mode != "tailcat" {
 		return tr, errors.New("invalid PAIRSHELL_TRANSPORT")
 	}
-	local := hello{Key: key.Public().(ed25519.PublicKey), Challenge: challenge, VerificationVersion: verificationVersion}
-	if mode == "tailcat" {
-		local.Transport = "tailcat-v1"
+	local := hello{Key: key.Public().(ed25519.PublicKey), Challenge: challenge, VerificationVersion: verificationVersion, DiagnosticVersion: 1, DiagnosticMode: c.diagnosticMode()}
+	if c.diagnostics != nil && c.diagnostics.record != nil {
+		local.NetworkTelemetryVersion = 1
+	}
+	if mode != "webrtc" || local.DiagnosticMode == "tailcat" {
+		local.Transport = "tailcat-v2"
 	}
 	if e := c.send(ctx, "hello", local); e != nil {
 		return tr, e
@@ -210,7 +251,13 @@ func (c *coordinator) handshake(ctx context.Context, i pairing.Invite, key ed255
 	if e := c.receive(ctx, "hello", &peer); e != nil {
 		return tr, e
 	}
-	c.useTailcat = local.Transport == "tailcat-v1" && peer.Transport == "tailcat-v1"
+	negotiatedMode, e := negotiateDiagnosticMode(local, peer)
+	if e != nil {
+		return tr, e
+	}
+	c.transportMode = negotiatedMode
+	c.peerNetworkTelemetry = local.NetworkTelemetryVersion == 1 && peer.NetworkTelemetryVersion == 1
+	c.useTailcat = negotiatedMode == "tailcat" || (negotiatedMode == "auto" && local.Transport == "tailcat-v2" && peer.Transport == "tailcat-v2")
 	if peer.VerificationVersion != verificationVersion {
 		return tr, errVerificationVersion
 	}
@@ -345,7 +392,13 @@ func (c *coordinator) awaitReady(ctx context.Context) error {
 	return nil
 }
 
-func (m *Merchant) ConnectStream(ctx context.Context, verify func(pairing.Transcript, string) error) (net.Conn, ssh.Signer, ssh.PublicKey, error) {
+func (m *Merchant) ConnectStream(ctx context.Context, verify func(pairing.Transcript, string) error) (stream net.Conn, signer ssh.Signer, hostKey ssh.PublicKey, err error) {
+	m.c.captureDiagnostics(ctx)
+	defer func() {
+		if err != nil && !m.c.failureRecorded {
+			m.c.recordConnection("failure", "", "connection setup failed", err)
+		}
+	}()
 	ctx, stop := context.WithCancel(ctx)
 	connected := false
 	defer func() {
@@ -369,9 +422,11 @@ func (m *Merchant) ConnectStream(ctx context.Context, verify func(pairing.Transc
 	if e = verify(tr, code); e != nil {
 		return nil, nil, nil, e
 	}
+	m.c.recordConnection("verified", "", "peer verification confirmed locally", nil)
 	if e = m.c.awaitReady(ctx); e != nil {
 		return nil, nil, nil, e
 	}
+	m.c.recordConnection("consent", "", "both endpoints ready after customer consent", nil)
 	conn, cleanup, e := m.c.openTransport(ctx, stop)
 	if e != nil {
 		return nil, nil, nil, e
@@ -407,9 +462,12 @@ func (m *Merchant) Connect(ctx context.Context, verify func(pairing.Transcript, 
 	if e != nil {
 		conn.Close()
 	}
+	if e == nil {
+		m.c.startLiveProbes(ctx, client)
+	}
 	return client, e
 }
-func ServeCustomer(ctx context.Context, raw string, client *http.Client, handler sshbridge.Handler, consent func(pairing.Transcript, string) (*session.Gate, error)) error {
+func ServeCustomer(ctx context.Context, raw string, client *http.Client, handler sshbridge.Handler, consent func(pairing.Transcript, string) (*session.Gate, error)) (err error) {
 	i, e := pairing.DecodeInvite(raw)
 	if e != nil {
 		return e
@@ -425,6 +483,12 @@ func ServeCustomer(ctx context.Context, raw string, client *http.Client, handler
 		return e
 	}
 	c := &coordinator{base: i.Base, id: i.SessionID, token: base64.RawURLEncoding.EncodeToString(i.Join), role: "customer", secret: i.Secret, client: client, auth: pairing.SignalAuthenticator{Secret: i.Secret, SessionID: i.SessionID, PeerRole: "merchant", Epoch: 1}}
+	c.captureDiagnostics(ctx)
+	defer func() {
+		if err != nil && !c.failureRecorded {
+			c.recordConnection("failure", "", "customer session failed", err)
+		}
+	}()
 	claim, _ := json.Marshal(struct {
 		ID  string `json:"session_id"`
 		Key string `json:"key"`
@@ -459,6 +523,7 @@ func ServeCustomer(ctx context.Context, raw string, client *http.Client, handler
 	if gate == nil || gate.Snapshot().SessionID != i.SessionID {
 		return errors.New("CONSENT_REQUIRED")
 	}
+	c.recordConnection("verified", "", "customer verification and consent callback accepted", nil)
 	defer gate.End()
 	stopInitialLease()
 	go c.lease(ctx, stop, gate)
@@ -482,6 +547,7 @@ func ServeCustomer(ctx context.Context, raw string, client *http.Client, handler
 	if e = c.awaitReady(ctx); e != nil {
 		return e
 	}
+	c.recordConnection("consent", "", "both endpoints ready after customer consent", nil)
 	conn, cleanup, e := c.openTransport(ctx, stop)
 	if e != nil {
 		return e
@@ -491,7 +557,7 @@ func ServeCustomer(ctx context.Context, raw string, client *http.Client, handler
 	go func() { <-ctx.Done(); closeStream(conn); cleanup() }()
 	host, _ := ssh.NewSignerFromKey(key)
 	merchant, _ := ssh.NewPublicKey(i.MerchantKey)
-	return sshbridge.Serve(conn, host, merchant, handler)
+	return sshbridge.ServeWithTransportProbes(conn, host, merchant, handler, c.liveProbeAdmission(ctx))
 }
 
 // IdentityPEM exports the ephemeral merchant SSH private key; callers must write it with owner-only permissions.

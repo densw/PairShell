@@ -10,13 +10,13 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows x64 | [求助方][win-help] · [协助方][win-support] · [便携版][win-zip] |
+| Windows x64 · 1.1.16 测试版 | [求助方][win-help] · [协助方][win-support] · [便携版][win-zip] |
 | macOS | [通用 DMG][mac]（Intel / Apple Silicon） |
 | Linux | [amd64][linux-amd] · [arm64][linux-arm]（命令行与协调服务） |
 
-[本版更新](docs/RELEASE-1.1.3.md) · [安装包验签](docs/release-signing.md)
+Windows 测试版在安装和运行时请求管理员权限。macOS 和 Linux 下载链接指向 1.1.3 修正版。
 
-本地最新发布文件统一位于 `dist/`，目录内仅保留安装包、说明和校验文件。
+[Windows 测试版说明](docs/RELEASE-1.1.16.md) · [安装包校验](docs/release-signing.md)
 
 ## 开始协助
 
@@ -30,9 +30,11 @@
 
 [功能清单](docs/FEATURES-AND-UX.md) · [CLI / MCP](cmd/pairshell) · [传输与中继](docs/transport.md) · [贡献指南](CONTRIBUTING.md)
 
-[win-help]: https://github.com/densw/PairShell/releases/download/v1.1.3-log-fix/PairShell-1.1.3-Windows-x64-Customer-Setup.exe
-[win-support]: https://github.com/densw/PairShell/releases/download/v1.1.3-log-fix/PairShell-1.1.3-Windows-x64-Merchant-Setup.exe
-[win-zip]: https://github.com/densw/PairShell/releases/download/v1.1.3-log-fix/PairShell-1.1.3-Windows-x64.zip
+[Agent 共享终端：CLI / MCP、多终端标签页与接入步骤](docs/agent-terminals.md)
+
+[win-help]: https://github.com/densw/PairShell/releases/download/v1.1.16/PairShell-1.1.16-Windows-x64-Customer-Setup.exe
+[win-support]: https://github.com/densw/PairShell/releases/download/v1.1.16/PairShell-1.1.16-Windows-x64-Merchant-Setup.exe
+[win-zip]: https://github.com/densw/PairShell/releases/download/v1.1.16/PairShell-1.1.16-Windows-x64.zip
 [mac]: https://github.com/densw/PairShell/releases/download/v1.1.3-log-fix/PairShell-1.1.3-macOS-universal.dmg
 [linux-amd]: https://github.com/densw/PairShell/releases/download/v1.1.3-log-fix/PairShell-1.1.3-Linux-amd64.tar.gz
 [linux-arm]: https://github.com/densw/PairShell/releases/download/v1.1.3-log-fix/PairShell-1.1.3-Linux-arm64.tar.gz

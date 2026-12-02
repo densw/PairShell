@@ -76,7 +76,10 @@ func (f *terminalFeed) output(data []byte) {
 // Cursor advances only through returned events. Truncated marks expired or
 // invalid display cursors; complete output remains in the session audit.
 func (m *Manager) TerminalView(after uint64) TerminalView {
-	f := &m.terminalView
+	return m.terminalView.view(after)
+}
+
+func (f *terminalFeed) view(after uint64) TerminalView {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	v := TerminalView{Events: []TerminalEvent{}, Cursor: after, Width: f.width, Height: f.height}

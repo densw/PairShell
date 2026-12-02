@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"pairshell/internal/connectiondiag"
 	"pairshell/internal/history"
 	"pairshell/internal/uiassets"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 )
 
 type desktopServer struct {
+	diagnostics          *connectiondiag.Store
 	history              *history.Store
 	httpClient           *http.Client
 	started, listening   bool
@@ -88,12 +90,26 @@ func (d *desktopServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, uiassets.HistoryJS)
 		return
 	}
+	if r.Method == "GET" && (r.URL.Path == "/diagnostics.js" || r.URL.Path == "/diagnostics.css") {
+		if r.URL.Path == "/diagnostics.js" {
+			w.Header().Set("Content-Type", "application/javascript")
+			io.WriteString(w, uiassets.DiagnosticsJS)
+		} else {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			io.WriteString(w, uiassets.DiagnosticsCSS)
+		}
+		return
+	}
 	if r.Header.Get("X-PairShell") != d.secret || d.secret == "" {
 		http.Error(w, "forbidden", 403)
 		return
 	}
 	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+d.host {
 		http.Error(w, "forbidden", 403)
+		return
+	}
+	if r.URL.Path == "/diagnostics" || strings.HasPrefix(r.URL.Path, "/diagnostics/") {
+		d.serveDiagnostics(w, r)
 		return
 	}
 	if r.URL.Path == "/history" || strings.HasPrefix(r.URL.Path, "/history/") {
@@ -208,7 +224,11 @@ func desktop() error {
 	if embedded {
 		d.announce = func(control string) { fmt.Println("PAIRSHELL_WINDOW_URL=" + control) }
 	}
-	d.merchant = &merchantWindow{ctx: ctx, logRoot: logs}
+	d.diagnostics, _ = connectiondiag.New(filepath.Join(cache, "PairShell", "connection-diagnostics.json"))
+	if d.diagnostics == nil {
+		d.diagnostics, _ = connectiondiag.New("")
+	}
+	d.merchant = &merchantWindow{ctx: ctx, logRoot: logs, diagnostics: d.diagnostics}
 	defer func() {
 		d.merchant.mu.Lock()
 		defer d.merchant.mu.Unlock()

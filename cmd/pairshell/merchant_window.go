@@ -10,6 +10,7 @@ import (
 	"os"
 	"pairshell/internal/audit"
 	"pairshell/internal/config"
+	"pairshell/internal/connectiondiag"
 	"pairshell/internal/paircode"
 	"pairshell/internal/pairing"
 	"pairshell/internal/remote"
@@ -22,6 +23,7 @@ import (
 )
 
 type merchantAttempt struct {
+	diagnostic *connectionDiagnosticSession
 	id         uint64
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -33,6 +35,7 @@ type merchantAttempt struct {
 
 // Each window can reconnect; each attempt remains bound to exactly one peer.
 type merchantWindow struct {
+	diagnostics                                    *connectiondiag.Store
 	httpClient                                     *http.Client
 	mu                                             sync.Mutex
 	ctx                                            context.Context
@@ -58,9 +61,10 @@ func (m *merchantWindow) beginAttemptLocked() *merchantAttempt {
 	if root == nil {
 		root = context.Background()
 	}
+	root, diagnostic := beginConnectionDiagnostics(root, m.diagnostics, "merchant")
 	ctx, cancel := context.WithTimeout(root, 2*time.Hour)
 	m.attemptID++
-	a := &merchantAttempt{id: m.attemptID, ctx: ctx, cancel: cancel, confirm: make(chan struct{})}
+	a := &merchantAttempt{id: m.attemptID, ctx: ctx, cancel: cancel, confirm: make(chan struct{}), diagnostic: diagnostic}
 	if m.logRoot != "" {
 		id := "merchant-" + token()
 		a.audit, a.auditError = audit.NewWriter(filepath.Join(m.logRoot, "session-"+id), id)
@@ -88,6 +92,7 @@ func retireMerchantAttempt(a *merchantAttempt) {
 	if a.client != nil {
 		a.client.Close()
 	}
+	a.diagnostic.finish("canceled", "连接已取消或结束")
 	a.cancel()
 	if a.audit != nil {
 		a.audit.Close("connection closed")
@@ -110,9 +115,14 @@ func (m *merchantWindow) finishAttempt(a *merchantAttempt, message, phase string
 	m.state = message
 	m.phase = phase
 	m.mu.Unlock()
+	a.diagnostic.finish(phase, message)
 	retireMerchantAttempt(a)
 }
 func (m *merchantWindow) serve(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/merchant/terminal/") {
+		m.serveManagedTerminal(w, r)
+		return
+	}
 	if r.Method == "GET" && r.URL.Path == "/merchant/settings" {
 		cfg, e := config.LoadDefault()
 		if e != nil {
@@ -325,6 +335,7 @@ func (m *merchantWindow) connectAttemptSession(a *merchantAttempt, c *remote.Mer
 	}
 	m.remote = c
 	m.mu.Unlock()
+	go a.diagnostic.capture(a.ctx, c)
 	var peerKey []byte
 	client, e := c.Connect(a.ctx, func(tr pairing.Transcript, code string) error {
 		peerKey = append([]byte(nil), tr.CustomerKey...)
@@ -358,6 +369,7 @@ func (m *merchantWindow) connectAttemptSession(a *merchantAttempt, c *remote.Mer
 	m.client = client
 	m.state = "已连接"
 	m.phase = "active"
+	a.diagnostic.connected()
 	m.invite = ""
 	m.mu.Unlock()
 	go func() {

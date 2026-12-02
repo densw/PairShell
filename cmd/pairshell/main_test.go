@@ -22,6 +22,7 @@ import (
 )
 
 func TestRemoteRPCUsesCustomerGateAndAudit(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
 	relay := httptest.NewTLSServer(server.New(server.Config{CreateToken: "create"}))
 	defer relay.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

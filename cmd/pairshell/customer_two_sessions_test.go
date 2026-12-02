@@ -21,6 +21,7 @@ import (
 )
 
 func TestDesktopPairCanCompleteTwoFreshSessionsWithoutReopening(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
 	relay := httptest.NewTLSServer(server.New(server.Config{PublicDevicePairing: true, CreateToken: "never-given-to-endpoints"}))
 	defer relay.Close()
 	t.Setenv("PAIRSHELL_SERVER", relay.URL)

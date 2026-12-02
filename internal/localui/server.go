@@ -117,6 +117,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", 403)
 		return
 	}
+	if r.URL.Path == "/api/terminals" {
+		if r.Method != "GET" {
+			http.Error(w, "read only", http.StatusMethodNotAllowed)
+			return
+		}
+		terminals := []executor.TerminalSession{}
+		if s.tasks != nil {
+			terminals = s.tasks.TerminalList()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(terminals)
+		return
+	}
 	if r.URL.Path == "/api/terminal" {
 		if r.Method != "GET" {
 			http.Error(w, "read only", http.StatusMethodNotAllowed)
@@ -132,7 +145,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		view := executor.TerminalView{Events: []executor.TerminalEvent{}}
-		if s.tasks != nil {
+		if id := r.URL.Query().Get("terminal_id"); id != "" {
+			if s.tasks == nil {
+				http.Error(w, "terminal not found", http.StatusNotFound)
+				return
+			}
+			var err error
+			view, err = s.tasks.TerminalRead(id, after)
+			if err != nil {
+				http.Error(w, "terminal not found", http.StatusNotFound)
+				return
+			}
+		} else if s.tasks != nil {
 			view = s.tasks.TerminalView(after)
 		}
 		w.Header().Set("Content-Type", "application/json")

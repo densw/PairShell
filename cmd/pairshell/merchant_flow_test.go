@@ -19,6 +19,7 @@ import (
 )
 
 func TestMerchantWindowPairExecPauseEnd(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
 	srv := httptest.NewTLSServer(server.New(server.Config{CreateToken: "create"}))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)

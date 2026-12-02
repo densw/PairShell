@@ -57,13 +57,6 @@ func (c *coordinator) sendTailcat(ctx context.Context, kind string, v any) error
 	}
 	return c.send(ctx, kind, b)
 }
-func (c *coordinator) receiveTailcat(ctx context.Context, kind string, v any) error {
-	var b []byte
-	if err := c.receive(ctx, kind, &b); err != nil {
-		return err
-	}
-	return c.openTailcat(b, v)
-}
 
 type tailcatOffer struct {
 	Address tailcat.Addr
@@ -71,30 +64,44 @@ type tailcatOffer struct {
 }
 type tailcatClient struct{ Key key.NodePublic }
 
-// tailcatStream uses a single reliable TCP stream over WireGuard. Magicsock
+func (o tailcatOffer) validate() error {
+	if o.Port == 0 {
+		return errors.New("invalid tailcat port")
+	}
+	info, err := tailcat.ParseAddr(o.Address)
+	if err != nil || info.ServerPublic.IsZero() || info.ServerDiscoPublic.IsZero() || info.PresharedKey.IsZero() {
+		return errors.New("invalid tailcat address")
+	}
+	return nil
+}
+
+// connect uses a single reliable TCP stream over WireGuard. Magicsock
 // maintains the UDP/DERP path underneath it, without replaying SSH commands.
-func (c *coordinator) tailcatStream(ctx context.Context) (net.Conn, func(), error) {
+func (a *tailcatAttempt) connect(ctx context.Context) (net.Conn, func(), error) {
+	c := a.c
 	setup, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	quiet := func(string, ...any) {}
+	networkLog := c.networkLogger()
 	mapURL := os.Getenv("PAIRSHELL_DERP_MAP_URL")
 	var stream net.Conn
 	var monitorClient *tailcat.Client
+	var monitorServer *tailcat.Server
+	var serverPeer key.NodePublic
 	var closeBackend func()
 	var err error
 	if c.role == "merchant" {
 		private := key.NewNode()
 		if err = c.sendTailcat(setup, "tailcat-client", tailcatClient{private.Public()}); err != nil {
-			return nil, nil, err
+			return nil, nil, setupSignalError(err)
 		}
 		var offer tailcatOffer
-		if err = c.receiveTailcat(setup, "tailcat-offer", &offer); err != nil {
+		if err = a.receiveTailcat(setup, "tailcat-offer", &offer); err != nil {
+			return nil, nil, setupSignalError(err)
+		}
+		if err := offer.validate(); err != nil {
 			return nil, nil, err
 		}
-		if offer.Port == 0 {
-			return nil, nil, errors.New("invalid tailcat port")
-		}
-		client := &tailcat.Client{Server: offer.Address, Key: private, DERPMapURL: mapURL, Logf: quiet}
+		client := &tailcat.Client{Server: offer.Address, Key: private, DERPMapURL: mapURL, Logf: networkLog, EnableDiscoveryDebug: c.hasNetworkObserver()}
 		stream, err = client.DialTCPPort(setup, offer.Port)
 		closeBackend = func() { client.Close() }
 		if err == nil {
@@ -102,13 +109,13 @@ func (c *coordinator) tailcatStream(ctx context.Context) (net.Conn, func(), erro
 		}
 	} else {
 		var peer tailcatClient
-		if err = c.receiveTailcat(setup, "tailcat-client", &peer); err != nil {
-			return nil, nil, err
+		if err = a.receiveTailcat(setup, "tailcat-client", &peer); err != nil {
+			return nil, nil, setupSignalError(err)
 		}
 		if peer.Key.IsZero() {
 			return nil, nil, errors.New("invalid tailcat client")
 		}
-		server := &tailcat.Server{DERPMapURL: mapURL, Logf: quiet, AllowClient: func(k key.NodePublic) bool { return k == peer.Key }}
+		server := &tailcat.Server{DERPMapURL: mapURL, Logf: networkLog, EnableDiscoveryDebug: c.hasNetworkObserver(), AllowClient: func(k key.NodePublic) bool { return k == peer.Key }}
 		closeBackend = func() { server.Close() }
 		var ln net.Listener
 		ln, err = server.Listen(setup, "tcp", ":0")
@@ -116,14 +123,19 @@ func (c *coordinator) tailcatStream(ctx context.Context) (net.Conn, func(), erro
 			defer ln.Close()
 			offer := tailcatOffer{server.TailcatAddr(), uint16(ln.Addr().(*net.TCPAddr).Port)}
 			err = c.sendTailcat(setup, "tailcat-offer", offer)
+			if err != nil {
+				closeBackend()
+				return nil, nil, setupSignalError(err)
+			}
+			stream, err = ln.(tailcat.ContextListener).AcceptContext(setup)
 			if err == nil {
-				stream, err = ln.(tailcat.ContextListener).AcceptContext(setup)
+				monitorServer, serverPeer = server, peer.Key
 			}
 		}
 	}
 	if err != nil {
 		closeBackend()
-		return nil, nil, fmt.Errorf("tailcat setup failed: %w", err)
+		return nil, nil, fmt.Errorf("%w: %v", errTailcatUnavailable, err)
 	}
 	lifetime, stop := context.WithCancel(ctx)
 	var once sync.Once
@@ -131,7 +143,10 @@ func (c *coordinator) tailcatStream(ctx context.Context) (net.Conn, func(), erro
 	if monitorClient != nil {
 		reporter := newTailcatRoute()
 		c.route.Store(&routeSource{reporter})
-		go reporter.monitor(lifetime, monitorClient)
+		go reporter.monitor(lifetime, monitorClient, c.networkProbeRecorder(lifetime))
+	}
+	if monitorServer != nil {
+		go c.monitorTailcatServer(lifetime, monitorServer, serverPeer)
 	}
 	go func() { <-lifetime.Done(); cleanup() }()
 	return stream, cleanup, nil
@@ -150,13 +165,16 @@ func (r *tailcatRoute) RouteStatus() transport.RouteStatus {
 	defer r.mu.RUnlock()
 	return r.status
 }
-func (r *tailcatRoute) monitor(ctx context.Context, client *tailcat.Client) {
+func (r *tailcatRoute) monitor(ctx context.Context, client *tailcat.Client, observe func(map[string]any)) {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
 		probe, cancel := context.WithTimeout(ctx, time.Second)
 		result, err := client.DiscoPing(probe)
 		cancel()
+		if observe != nil {
+			observe(probeNetworkDetails(result, err))
+		}
 		s := transport.RouteStatus{Selected: "connecting"}
 		if err == nil {
 			s.RTTMillis = int64(result.LatencySeconds * 1000)

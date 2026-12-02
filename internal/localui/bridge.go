@@ -25,6 +25,10 @@ func (b Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/bridge/terminal_") {
+		b.serveTerminal(w, r, strings.TrimPrefix(r.URL.Path, "/bridge/"), true)
+		return
+	}
 	var a struct {
 		ID             string   `json:"id"`
 		Expected       string   `json:"expected"`

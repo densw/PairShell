@@ -3,6 +3,7 @@ package sshbridge
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"golang.org/x/crypto/ssh"
 	"io"
@@ -30,9 +31,16 @@ func Client(conn net.Conn, address string, identity ssh.Signer, host ssh.PublicK
 	return ssh.NewClient(c, ch, r), nil
 }
 func Serve(conn net.Conn, host ssh.Signer, peer ssh.PublicKey, handler Handler) error {
-	return serve(conn, host, peer, handler, 0)
+	return serve(conn, host, peer, handler, 0, nil)
 }
-func serve(conn net.Conn, host ssh.Signer, peer ssh.PublicKey, handler Handler, depth int) error {
+
+// ServeWithTransportProbes enables only an explicitly admitted synthetic probe
+// channel on the verified outer SSH connection. Nested SSH cannot open probes.
+// The original handler remains intact, including its optional interfaces.
+func ServeWithTransportProbes(conn net.Conn, host ssh.Signer, peer ssh.PublicKey, handler Handler, admit func(context.Context, []byte) (func(io.ReadWriteCloser), bool)) error {
+	return serve(conn, host, peer, handler, 0, admit)
+}
+func serve(conn net.Conn, host ssh.Signer, peer ssh.PublicKey, handler Handler, depth int, admit func(context.Context, []byte) (func(io.ReadWriteCloser), bool)) error {
 	defer conn.Close()
 	config := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		if !bytes.Equal(peer.Marshal(), key.Marshal()) {
@@ -46,13 +54,21 @@ func serve(conn net.Conn, host ssh.Signer, peer ssh.PublicKey, handler Handler, 
 		return e
 	}
 	defer sc.Close()
+	sshContext, stopSSH := context.WithCancel(context.Background())
+	defer stopSSH()
+	go func() { _ = sc.Wait(); stopSSH() }()
 	go ssh.DiscardRequests(requests)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	slots := make(chan struct{}, 16)
+	probeSlots := make(chan struct{}, 6)
 	for next := range channels {
+		channelSlots := slots
+		if next.ChannelType() == "pairshell-transport-probe" && depth == 0 && admit != nil {
+			channelSlots = probeSlots
+		}
 		select {
-		case slots <- struct{}{}:
+		case channelSlots <- struct{}{}:
 		default:
 			next.Reject(ssh.ResourceShortage, "channel limit")
 			continue
@@ -68,7 +84,29 @@ func serve(conn net.Conn, host ssh.Signer, peer ssh.PublicKey, handler Handler, 
 				defer wg.Done()
 				defer func() { <-slots }()
 				go ssh.DiscardRequests(req)
-				_ = serve(&channelConn{Channel: channel, conn: conn}, host, peer, handler, depth+1)
+				_ = serve(&channelConn{Channel: channel, conn: conn}, host, peer, handler, depth+1, nil)
+			}()
+			continue
+		}
+		if next.ChannelType() == "pairshell-transport-probe" && depth == 0 && admit != nil {
+			run, ok := admit(sshContext, next.ExtraData())
+			if !ok || run == nil {
+				<-channelSlots
+				next.Reject(ssh.Prohibited, "probe unavailable")
+				continue
+			}
+			channel, req, err := next.Accept()
+			if err != nil {
+				<-channelSlots
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() { <-channelSlots }()
+				defer channel.Close()
+				go ssh.DiscardRequests(req)
+				run(channel)
 			}()
 			continue
 		}

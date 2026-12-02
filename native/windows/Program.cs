@@ -1,10 +1,17 @@
 using System.Diagnostics;
 using System.Text;
+using System.Security.Principal;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 internal static class Program {
     [STAThread] static void Main() {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) {
+            MessageBox.Show("PairShell 需要管理员权限。请重新启动程序并在 Windows 提示中允许提权。", "PairShell", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Environment.ExitCode = 740; // ERROR_ELEVATION_REQUIRED; do not start a partial session.
+            return;
+        }
         var runtime = Path.Combine(AppContext.BaseDirectory, "runtime");
         if (!File.Exists(Path.Combine(runtime, "WebView2Loader.dll"))) runtime = AppContext.BaseDirectory;
         if (File.Exists(Path.Combine(runtime, "WebView2Loader.dll"))) CoreWebView2Environment.SetLoaderDllFolderPath(runtime);

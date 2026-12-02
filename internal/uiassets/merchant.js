@@ -24,9 +24,10 @@ function setConnectionPane(open) {
   $('#toggle-connection').ariaExpanded = String(open);
   try { fit.fit(); } catch (_) {}
   send('resize', {cols:term.cols,rows:term.rows});
+  sharedTerminals.fit();
 }
 function renderJourney() {
-  const stage=phase==='active'?(terminalReady?'active':socket?'opening':'terminal_closed'):phase==='awaiting_consent'?(needsVerification?'verification':'consent'):phase;
+  const stage=phase==='active'?(sharedTerminals.selected()||terminalReady?'active':socket?'opening':'terminal_closed'):phase==='awaiting_consent'?(needsVerification?'verification':'consent'):phase;
   $('.workspace').dataset.stage=stage;
   if(document.body)document.body.dataset.connectionStage=stage;
   if(stage==='opening'){ $('#merchant-state').textContent='正在打开终端';$('#merchant-state').dataset.phase='opening'; }
@@ -115,9 +116,14 @@ document.addEventListener?.('keydown', event => {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 });
+document.addEventListener?.('pairshell-history-closed', event => {
+  if(event.target?.matches?.('.history-dialog')&&terminalReady&&!paneOpen)term.focus();
+}, true);
 function renderRoute(route) {
   const el = $('#route-status');
   el.hidden = phase !== 'active';
+  const diagnosticsEntry = $('#open-diagnostics');
+  if (diagnosticsEntry) diagnosticsEntry.hidden = phase === 'active';
   const kind = {direct:'直连',relay:'中继'}[route.selected];
   const rtt = Number(route.rtt_ms);
   const measured = kind && Number.isFinite(rtt) && rtt > 0;
@@ -129,7 +135,30 @@ function renderRoute(route) {
 }
 term.onData(data => { if (!terminalReady || !socket || socket.readyState !== WebSocket.OPEN) return; let chunk=''; for(const char of data){if(encoder.encode(chunk+char).length>12000){send('input',{data:chunk});chunk=''}chunk+=char}if(chunk)send('input',{data:chunk}); });
 term.onResize(({cols,rows}) => send('resize',{cols,rows}));
-term.attachCustomKeyEventHandler(event => { if(event.type!=='keydown')return true;const shortcut=event.metaKey||(event.ctrlKey&&event.shiftKey);if(shortcut&&event.code==='KeyC'){const selection=term.getSelection();if(selection&&navigator.clipboard)navigator.clipboard.writeText(selection).catch(()=>{});return false}if(shortcut&&event.code==='KeyV'){if(navigator.clipboard)navigator.clipboard.readText().then(text=>term.paste(text)).catch(()=>{});return false}return true; });
+term.attachCustomKeyEventHandler(event => {
+  if(event.type!=='keydown'||event.isComposing||event.altKey)return true;
+  const shortcut=event.metaKey||(event.ctrlKey&&event.shiftKey);
+  const code=event.code||({c:'KeyC',v:'KeyV',insert:'Insert'}[event.key?.toLowerCase()]||'');
+  const copy=shortcut&&code==='KeyC';
+  const paste=(shortcut&&code==='KeyV')||(event.shiftKey&&!event.ctrlKey&&!event.metaKey&&code==='Insert');
+  if(!copy&&!paste)return true;
+  // Returning false only stops xterm; cancel the browser action as well.
+  event.preventDefault();event.stopPropagation();
+  if(copy){
+    const selection=term.getSelection();
+    if(selection){
+      if(navigator.clipboard?.writeText)navigator.clipboard.writeText(selection).catch(()=>$('#terminal-status').textContent='复制失败，请检查剪贴板权限');
+      else $('#terminal-status').textContent='当前环境不支持剪贴板复制';
+    }
+  }else if(terminalReady){
+    const ownSocket=socket,attempt=currentAttempt;
+    if(navigator.clipboard?.readText)navigator.clipboard.readText().then(text=>{
+      if(terminalReady&&socket===ownSocket&&currentAttempt===attempt&&(!term.textarea||document.activeElement===term.textarea))term.paste(text);
+    }).catch(()=>$('#terminal-status').textContent='粘贴失败，请检查剪贴板权限');
+    else $('#terminal-status').textContent='当前环境不支持剪贴板粘贴';
+  }
+  return false;
+});
 new ResizeObserver(()=>{try{fit.fit()}catch(_){}}).observe($('#terminal'));
 function openTerminal() {
   if (terminalStarted || phase !== 'active') return;
@@ -139,7 +168,7 @@ function openTerminal() {
   socket=ws; ws.binaryType='arraybuffer';
   const owns = () => socket === ws && currentAttempt === attempt;
   ws.onopen=()=>{if(!owns()){ws.close();return}fit.fit();ws.send(JSON.stringify({token:key,attempt_id:attempt,cols:Math.max(2,term.cols),rows:Math.max(1,term.rows)}));term.reset();$('#terminal-status').textContent='正在打开终端…';renderJourney();};
-  ws.onmessage=event=>{if(!owns())return;if(event.data instanceof ArrayBuffer){term.write(new Uint8Array(event.data));return}try{const status=JSON.parse(event.data);if(status.ready&&Number(status.attempt_id)===attempt){terminalReady=true;$('#terminal-status').textContent='交互终端 · 已连接';if(focusedAttempt!==attempt){focusedAttempt=attempt;setConnectionPane(false)}renderJourney();term.focus();send('resize',{cols:term.cols,rows:term.rows});}if(status.error){setConnectionPane(true);$('#merchant-error').textContent=status.error;term.writeln('\r\n[终端未开启：'+status.error+']')}}catch(_){}};
+  ws.onmessage=event=>{if(!owns())return;if(event.data instanceof ArrayBuffer){term.write(new Uint8Array(event.data));return}try{const status=JSON.parse(event.data);if(status.ready&&Number(status.attempt_id)===attempt){terminalReady=true;if(!sharedTerminals.selected())$('#terminal-status').textContent='交互终端 · 已连接';if(focusedAttempt!==attempt){focusedAttempt=attempt;setConnectionPane(false)}renderJourney();if(!sharedTerminals.selected())term.focus();send('resize',{cols:term.cols,rows:term.rows});}if(status.error){setConnectionPane(true);$('#merchant-error').textContent=status.error;term.writeln('\r\n[终端未开启：'+status.error+']')}}catch(_){}};
   ws.onclose=()=>{if(!owns())return;socket=null;terminalReady=false;$('#terminal-status').textContent='终端已关闭';$('#reopen-terminal').hidden=phase!=='active';renderJourney();term.writeln('\r\n[终端已关闭。需要继续时，请手动重新打开终端。]');};
   ws.onerror=()=>{if(owns())$('#merchant-error').textContent='终端连接中断。请检查对方连接状态；不会自动重放输入。';};
 }
@@ -152,7 +181,7 @@ function refreshConfirmButton() {
 async function refresh(){
   const r=await fetch('/merchant/state',{headers:{'X-PairShell':key}});if(!r.ok)throw Error('窗口认证失效，请重新打开客户端');const s=await r.json();
   const attempt=Number(s.AttemptID||0);if(currentAttempt!==null&&attempt<currentAttempt)return;
-  if(currentAttempt!==attempt){closeTerminal();currentAttempt=attempt;terminalStarted=false;focusedAttempt=null;needsVerification=false;displayedVerification='';setConnectionPane(true);$('#reopen-terminal').hidden=true;term.reset();term.writeln('PairShell 远程终端\r\n等待连接和客户授权…');}
+  if(currentAttempt!==attempt){closeTerminal();sharedTerminals.reset();currentAttempt=attempt;terminalStarted=false;focusedAttempt=null;needsVerification=false;displayedVerification='';setConnectionPane(true);$('#reopen-terminal').hidden=true;term.reset();term.writeln('PairShell 远程终端\r\n等待连接和客户授权…');}
   const previousPhase=phase;
   phase=s.Phase||({已连接:'active',已结束:'ended'})[s.State]||(s.State?'pairing':'idle');
   if(phase==='ended'&&previousPhase!=='ended')$('#pair-code').value='';
@@ -188,6 +217,7 @@ async function refresh(){
   renderRoute(s.Route||{});
   if(phase==='error')$('#merchant-error').textContent=s.Error||s.State||'配对未完成。请核对配对码后重试。';
   if(phase==='active')openTerminal();else{closeTerminal();$('#reopen-terminal').hidden=true;$('#terminal-status').textContent=phase==='ended'?'终端已关闭':'连接后自动打开终端';}
+  sharedTerminals.refresh();
   renderJourney();
 }
 async function action(fn){if(actionPending)return;actionPending=true;$('#connect').disabled=true;$('#create').disabled=true;$('#connect').textContent='正在处理…';try{$('#merchant-error').textContent='';await fn()}catch(e){$('#merchant-error').textContent=e.message}finally{actionPending=false;await refresh().catch(()=>{});}}
@@ -204,8 +234,159 @@ $('#confirm').onclick=()=>{
 $('#end').onclick=()=>{if(canEnd)action(async()=>{closeTerminal();await call('end');});};
 $('#new-connection').onclick=async()=>{if(actionPending)return;await action(async()=>{closeTerminal();await call('end');});if(canConnect)focusConnection(true);};
 $('#return-connect').onclick=()=>focusConnection(phase==='ended');
-$('#toggle-connection').onclick=()=>{if(phase==='active'){setConnectionPane(!paneOpen);if(!paneOpen&&terminalReady)term.focus();}};
+$('#toggle-connection').onclick=()=>{if(phase==='active'){setConnectionPane(!paneOpen);if(!paneOpen){if(sharedTerminals.selected())sharedTerminals.focus();else if(terminalReady)term.focus();}}};
 $('#reopen-terminal').onclick=()=>{if(phase==='active'){terminalStarted=false;openTerminal();}};
 $('#save-settings').onclick=()=>{if(canConnect)action(async()=>{const address=$('#server').value.trim();try{await call('settings',{Server:address,force_custom:$('#force-custom').checked});$('#server-summary').textContent=serverLabel(address);$('#settings-feedback').textContent='已保存，下次连接生效';closeTools();$('#settings-notice').textContent='服务器配置已保存';}catch(error){$('#settings').open=true;$('#settings-feedback').textContent=error.message;throw error;}});};
+// Every managed tab owns one PTY and output cursor. Switching tabs never opens a replacement shell.
+const sharedTerminals = (() => {
+  const tabs = new Map();
+  let selected = '', generation = 0, listing = false, reading = false, timer, pendingOpen = false;
+  const enabled = !!document.createElement;
+  const closed = source => ['CLOSING','CLOSED','FAILED','EXITED','ENDED'].includes(source.state);
+  async function rpc(name, args = {}, attempt = currentAttempt) {
+    const response = await call('terminal/' + name, {attempt_id:attempt,...args});
+    if (attempt !== currentAttempt) throw Error('连接已变更，此操作未重试');
+    return response;
+  }
+  function showError(error) { $('#merchant-error').textContent = error.message; }
+  function resizeSelected() {
+    const tab = tabs.get(selected);
+    if (!tab) return;
+    try { tab.fit.fit(); } catch (_) {}
+  }
+  function drawTabs() {
+    if (!enabled) return;
+    const buttons = [];
+    for (const [id, source] of [['', {shell:'人工终端'}], ...[...tabs].map(([id, tab])=>[id,tab.source])]) {
+      const button = document.createElement('button');
+      button.type='button';button.role='tab';button.setAttribute('aria-selected',String(selected === id));
+      button.textContent = id ? '终端 ' + id.slice(-4) + (closed(source) ? ' · 已关闭' : '') : '人工终端';
+      button.title = id ? source.shell + ' · ' + source.cwd + ' · ' + id : 'SSH 交互终端';
+      button.onclick=()=>select(id);
+      buttons.push(button);
+    }
+    $('#merchant-terminal-tabs').replaceChildren(...buttons);
+    $('#terminal-new').disabled = phase !== 'active' || pendingOpen;
+    $('#terminal-close').disabled = phase !== 'active' || !selected || closed(tabs.get(selected)?.source || {});
+    $('#shared-terminal-bar').hidden = phase !== 'active' && tabs.size === 0;
+  }
+  function select(id) {
+    if (id && !tabs.has(id)) return;
+    selected=id;
+    $('#terminal').hidden=!!id;
+    $('#managed-terminals').hidden=!id;
+    for (const [tabID, tab] of tabs) tab.host.hidden=tabID !== id;
+    drawTabs();
+    const tab=tabs.get(id);
+    $('#terminal-status').textContent=tab?(closed(tab.source)?'共享终端 · 已关闭':'共享终端 · 对方实时可见'):(terminalReady?'交互终端 · 已连接':'终端已关闭');
+    renderJourney();
+    if (!paneOpen) (tab?.term || term).focus();
+    clearTimeout(timer);timer=setTimeout(readSelected,0);
+  }
+  function add(source) {
+    if (tabs.has(source.terminal_id)) { tabs.get(source.terminal_id).source=source; return; }
+    const host=document.createElement('div');host.className='shared-terminal-screen';host.hidden=true;
+    $('#managed-terminals').appendChild(host);
+    const screen=new Terminal({cursorBlink:true,fontSize:14,fontFamily:'"Cascadia Mono", "SFMono-Regular", Consolas, monospace',scrollback:5000,cols:source.cols||80,rows:source.rows||24,theme:{background:'#10151d',foreground:'#d7e2f1',cursor:'#a7bfff'}});
+    const addon=new FitAddon.FitAddon();screen.loadAddon(addon);screen.open(host);
+    const tab={source,host,term:screen,fit:addon,cursor:0,writes:Promise.resolve(),inputRevision:0,applyingRemoteSize:false};
+    tabs.set(source.terminal_id,tab);
+    const ownGeneration=generation,attempt=currentAttempt;
+    const owns=()=>ownGeneration===generation&&attempt===currentAttempt&&tabs.get(source.terminal_id)===tab;
+    screen.onData(data=>{
+      if (!owns() || phase !== 'active' || selected !== source.terminal_id || tab.source.state !== 'RUNNING') return;
+      const inputRevision=tab.inputRevision;
+      let chunk='';const chunks=[];
+      for (const char of data) {if(encoder.encode(chunk+char).length>12000){chunks.push(chunk);chunk='';}chunk+=char;}
+      if(chunk)chunks.push(chunk);
+      // Queue requests in input order, without retrying any failed input.
+      for(const text of chunks)tab.writes=tab.writes.then(()=>{
+        if(!owns()||phase!=='active'||tab.inputRevision!==inputRevision)return;
+        return rpc('terminal_write',{terminal_id:source.terminal_id,data:text},attempt);
+      }).catch(error=>{if(owns()){tab.inputRevision++;showError(error);}});
+    });
+    screen.onResize(({cols,rows})=>{
+      if(!owns()||tab.applyingRemoteSize||phase!=='active'||selected!==source.terminal_id||closed(tab.source))return;
+      rpc('terminal_resize',{terminal_id:source.terminal_id,cols,rows},attempt).catch(error=>{if(owns())showError(error);});
+    });
+    screen.attachCustomKeyEventHandler(event=>{
+      if(event.type!=='keydown'||event.isComposing||event.altKey)return true;
+      const shortcut=event.metaKey||(event.ctrlKey&&event.shiftKey);
+      const code=event.code||({c:'KeyC',v:'KeyV',insert:'Insert'}[event.key?.toLowerCase()]||'');
+      const copy=shortcut&&code==='KeyC',paste=(shortcut&&code==='KeyV')||(event.shiftKey&&!event.ctrlKey&&!event.metaKey&&code==='Insert');
+      if(!copy&&!paste)return true;
+      event.preventDefault();event.stopPropagation();
+      if(copy){const text=screen.getSelection();if(text)navigator.clipboard?.writeText(text).catch(showError);}
+      else navigator.clipboard?.readText().then(text=>{if(owns()&&phase==='active'&&selected===source.terminal_id&&document.activeElement===screen.textarea)screen.paste(text);}).catch(showError);
+      return false;
+    });
+  }
+  async function readSelected() {
+    if(reading)return;
+    const tab=tabs.get(selected),ownGeneration=generation,attempt=currentAttempt;
+    if(!tab||!['active','ended'].includes(phase))return;
+    reading=true;
+    try {
+      const view=await rpc('terminal_read',{terminal_id:tab.source.terminal_id,after:tab.cursor},attempt);
+      if(ownGeneration!==generation||tabs.get(tab.source.terminal_id)!==tab)return;
+      const remoteSize=(width,height)=>{
+        if(!Number.isInteger(width)||width<2||width>1000||!Number.isInteger(height)||height<1||height>1000)return;
+        tab.applyingRemoteSize=true;
+        try{tab.term.resize(width,height);}finally{tab.applyingRemoteSize=false;}
+      };
+      if(view.truncated){tab.term.reset();tab.cursor=0;remoteSize(view.width,view.height);if(selected===tab.source.terminal_id)$('#terminal-status').textContent='共享终端 · 显示最近画面，较早输出见操作记录';}
+      for(const event of view.events||[]){
+        if(event.sequence<=tab.cursor)continue;
+        if(event.type==='start'){tab.term.reset();remoteSize(event.width,event.height);}
+        if(event.type==='resize')remoteSize(event.width,event.height);
+        if(event.type==='output'&&event.data){
+          await new Promise(resolve=>tab.term.write(Uint8Array.from(atob(event.data),char=>char.charCodeAt(0)),resolve));
+          if(ownGeneration!==generation)return;
+        }
+        if(event.type==='end'){tab.source.state='CLOSED';drawTabs();if(selected===tab.source.terminal_id)$('#terminal-status').textContent='共享终端 · 已关闭';}
+        tab.cursor=event.sequence;
+      }
+      tab.cursor=Math.max(tab.cursor,view.cursor||0);
+    }catch(error){if(ownGeneration===generation&&phase==='active')showError(error);}
+    finally{reading=false;if(ownGeneration===generation&&phase==='active'){clearTimeout(timer);timer=setTimeout(readSelected,150);}}
+  }
+  async function refreshTabs() {
+    if(!enabled)return;
+    drawTabs();if(listing||phase!=='active')return;
+    const ownGeneration=generation,attempt=currentAttempt;listing=true;
+    try{
+      const list=await rpc('terminal_list',{},attempt);
+      if(ownGeneration!==generation||!Array.isArray(list))return;
+      let firstNew;
+      for(const source of list){if(!source.terminal_id)continue;if(!tabs.has(source.terminal_id))firstNew ||= source.terminal_id;add(source);}
+      // Release screens retired from the remote bounded registry.
+      const retained=new Set(list.map(source=>source.terminal_id));
+      for(const [id,tab]of tabs)if(!retained.has(id)&&id!==selected){tab.term.dispose();tab.host.remove();tabs.delete(id);}
+      drawTabs();if(firstNew&&!selected)select(firstNew);
+      if(!reading){clearTimeout(timer);timer=setTimeout(readSelected,0);}
+    }catch(error){if(ownGeneration===generation&&phase==='active')showError(error);}
+    finally{listing=false;}
+  }
+  if(enabled){
+    $('#terminal-new').onclick=async()=>{
+      if(pendingOpen||phase!=='active')return;
+      const ownGeneration=generation;pendingOpen=true;drawTabs();
+      try{const source=await rpc('terminal_open',{cols:Math.max(2,term.cols),rows:Math.max(1,term.rows)});if(ownGeneration!==generation)return;add(source);select(source.terminal_id);}
+      catch(error){if(ownGeneration===generation)showError(error);}
+      finally{pendingOpen=false;drawTabs();}
+    };
+    $('#terminal-close').onclick=async()=>{
+      if(!selected||phase!=='active')return;
+      const id=selected,ownGeneration=generation;
+      try{await rpc('terminal_close',{terminal_id:id});if(ownGeneration!==generation)return;tabs.get(id).source.state='CLOSED';select(id);}
+      catch(error){if(ownGeneration===generation)showError(error);}
+    };
+    new ResizeObserver(resizeSelected).observe($('#managed-terminals'));
+  }
+  return {
+    selected:()=>!!selected,fit:resizeSelected,focus:()=>tabs.get(selected)?.term.focus(),refresh:refreshTabs,
+    reset(){if(!enabled)return;generation++;clearTimeout(timer);for(const tab of tabs.values()){tab.term.dispose();tab.host.remove();}tabs.clear();selected='';$('#terminal').hidden=false;$('#managed-terminals').hidden=true;drawTabs();}
+  };
+})();
 fetch('/merchant/settings',{headers:{'X-PairShell':key}}).then(r=>r.ok?r.json():null).then(s=>{if(s){$('#server').value=s.Server||s.server||'';$('#force-custom').checked=!!s.force_custom;$('#official-status').textContent=s.official_available?(s.official_server?'官方通道：'+s.official_server+'。自定义服务优先。':'自定义服务优先；不强制时可由官方服务兜底。'):'请配置自定义服务器。';$('#server-summary').textContent=serverLabel($('#server').value)}}).catch(()=>{});
 refresh().catch(e=>$('#merchant-error').textContent=e.message);setInterval(()=>refresh().catch(e=>$('#merchant-error').textContent=e.message),1000);

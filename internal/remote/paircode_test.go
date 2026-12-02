@@ -12,6 +12,7 @@ import (
 )
 
 func TestCustomerDeviceCodeConnectsWithoutDeploymentToken(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
 	s := httptest.NewTLSServer(server.New(server.Config{PublicDevicePairing: true, CreateToken: "private-admin"}))
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

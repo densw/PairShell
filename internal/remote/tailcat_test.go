@@ -63,7 +63,7 @@ func localDERPMap(t *testing.T) (string, func()) {
 }
 
 func TestPairTailcatSSH(t *testing.T) {
-	t.Setenv("PAIRSHELL_TRANSPORT", "tailcat")
+	t.Setenv("PAIRSHELL_TRANSPORT", "")
 	mapURL, stopRelay := localDERPMap(t)
 	t.Setenv("PAIRSHELL_DERP_MAP_URL", mapURL)
 	// The same pairing, consent and pinned SSH execution contract must hold with

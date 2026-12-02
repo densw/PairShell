@@ -14,7 +14,7 @@ foreach ($target in $targets) {
     if ($LASTEXITCODE -ne 0) { throw "Build failed: $target $program" }
   }
 }
-Get-ChildItem "$PSScriptRoot/../bin" -File | Where-Object Name -ne 'SHA256SUMS' | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "$PSScriptRoot/../bin/SHA256SUMS"
+Get-ChildItem "$PSScriptRoot/../bin" -File | Where-Object Name -match '^pairshell(d)?-(windows|linux|darwin)-(amd64|arm64)(\.exe)?$' | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "$PSScriptRoot/../bin/SHA256SUMS"
 } finally {
   $env:GOOS = $previousOS; $env:GOARCH = $previousArch; $env:CGO_ENABLED = $previousCGO
 }

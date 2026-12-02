@@ -150,7 +150,8 @@ func (d *desktopServer) launchCustomerFor(invite string, expected uint64) bool {
 	}
 	d.generation++
 	g := d.generation
-	ctx, cancel := context.WithTimeout(d.rootContext(), 2*time.Hour)
+	root, diagnostic := beginConnectionDiagnostics(d.rootContext(), d.diagnostics, "customer")
+	ctx, cancel := context.WithTimeout(root, 2*time.Hour)
 	done := make(chan struct{})
 	d.sessionCancel = cancel
 	d.sessionDone = done
@@ -184,6 +185,13 @@ func (d *desktopServer) launchCustomerFor(invite string, expected uint64) bool {
 		} else {
 			legacy(invite)
 		}
+		result := "ended"
+		if ctx.Err() != nil {
+			result = "canceled"
+		} else if err != nil {
+			result = "error"
+		}
+		diagnostic.finish(result, "本次协助已结束")
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.generation != g {

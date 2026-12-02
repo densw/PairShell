@@ -57,10 +57,13 @@ func run() error {
 		if os.Getenv("PAIRSHELL_DESKTOP_EMBEDDED") == "1" {
 			return desktop()
 		}
-		return errors.New("用法: pairshell merchant|customer|mcp|verify|replay")
+		return errors.New("用法: pairshell host|connect|shell|terminal|merchant|customer|mcp|verify|replay")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if os.Args[1] == "terminal" {
+		return runTerminalCLI(ctx, os.Args[2:], os.Stdout)
+	}
 	f := flag.NewFlagSet(os.Args[1], flag.ContinueOnError)
 	server := f.String("server", "", "协调服务 HTTPS URL")
 	ref := f.String("session", "", "受保护本地会话引用")
@@ -74,7 +77,7 @@ func run() error {
 	}
 	switch os.Args[1] {
 	case "version", "--version":
-		fmt.Fprintln(os.Stdout, "PairShell 1.1.3")
+		fmt.Fprintln(os.Stdout, "PairShell 1.1.16")
 		return nil
 	case "config":
 		if *server != "" {
@@ -292,7 +295,11 @@ func customerSession(ctx context.Context, invite, root, logs string, ready func(
 			}
 			req.Header.Set("Authorization", "Bearer "+rpcToken)
 			rec := httptest.NewRecorder()
-			bridge.ServeHTTP(rec, req)
+			if strings.HasPrefix(req.URL.Path, "/human-terminal/") {
+				bridge.ServeHumanTerminalHTTP(rec, req)
+			} else {
+				bridge.ServeHTTP(rec, req)
+			}
 			return rec.Result().Write(ch)
 		}}
 		ui := localui.New(gate, manager, func(action string, snapshot session.Snapshot, fileRoot string) error {
@@ -341,6 +348,7 @@ func customerSession(ctx context.Context, invite, root, logs string, ready func(
 			if consentErr != nil {
 				return nil, consentErr
 			}
+			fmt.Fprintf(os.Stderr, "本机控制与终端观看：http://%s/#bootstrap=%s\n", ui.Host, ui.Bootstrap)
 		} else {
 			go ui.Watchdog(ctx.Done())
 		}

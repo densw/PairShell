@@ -21,6 +21,7 @@ import (
 // This crosses the production desktop listener, code entry, PAKE exchange, peer
 // handshake, Pion channel, SSH adapter and real customer execution gate.
 func TestDeviceCodeFlowWaitsForConsentAndUsesSameGateForCLI(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
 	relay := httptest.NewTLSServer(server.New(server.Config{PublicDevicePairing: true, CreateToken: "not-distributed-to-clients"}))
 	defer relay.Close()
 	t.Setenv("PAIRSHELL_SERVER", relay.URL)

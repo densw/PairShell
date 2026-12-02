@@ -16,11 +16,11 @@ type candidateDescription struct {
 
 // candidatePaths gathers both path types concurrently and exchanges one authenticated bundle.
 func (c *coordinator) candidatePaths(ctx context.Context, stop context.CancelFunc) (*transport.Conn, []*transport.Peer, error) {
-	servers := c.servers(ctx)
-	count := 1
-	if transport.HasTURN(servers) {
-		count = 2
+	servers, kinds, configErr := c.candidateConfiguration(ctx)
+	if configErr != nil {
+		return nil, nil, configErr
 	}
+	count := len(kinds)
 	peers := make([]*transport.Peer, count)
 	shared := transport.NewConn(c.id, 1, func([]byte) error { return errors.New("NO_ROUTE") })
 	// Signaling includes the time a customer spends reviewing the consent UI.
@@ -28,13 +28,12 @@ func (c *coordinator) candidatePaths(ctx context.Context, stop context.CancelFun
 	signaling, cancelSignaling := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancelSignaling()
 	newPeer := func(i int) (*transport.Peer, error) {
-		if i == 0 {
+		if kinds[i] == "direct" {
 			return transport.NewDirectPeer(c.id, 1, servers)
 		}
 		return transport.NewPeer(c.id, 1, servers, true)
 	}
 	descriptions := make([]candidateDescription, count)
-	kinds := []string{"direct", "relay"}
 	var wg sync.WaitGroup
 	if c.role == "merchant" {
 		for i := range peers {
@@ -92,10 +91,13 @@ func (c *coordinator) candidatePaths(ctx context.Context, stop context.CancelFun
 		if e := c.receive(signaling, "candidate-offers", &offers); e != nil {
 			return nil, nil, e
 		}
-		if len(offers) < 1 || len(offers) > 2 {
+		if len(offers) < 1 || len(offers) > 2 || (c.transportMode != "auto" && c.transportMode != "" && len(offers) != len(kinds)) {
 			return nil, nil, errors.New("invalid candidate count")
 		}
 		count = len(offers)
+		if c.transportMode == "auto" || c.transportMode == "" {
+			kinds = []string{"direct", "relay"}[:count]
+		}
 		peers = make([]*transport.Peer, count)
 		descriptions = make([]candidateDescription, count)
 		for i, offer := range offers {
@@ -141,7 +143,7 @@ func (c *coordinator) candidatePaths(ctx context.Context, stop context.CancelFun
 		return nil, nil, e
 	}
 	c.route.Store(&routeSource{shared})
-	go transport.MaintainCandidates(ctx, shared, peers, initial, stop)
+	go transport.MaintainNamedCandidates(ctx, shared, peers, kinds, initial, stop)
 	return shared, peers, nil
 }
 func closeCandidates(peers []*transport.Peer) {

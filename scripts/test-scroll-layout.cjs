@@ -50,8 +50,9 @@ const root=path.resolve(__dirname,'../internal/uiassets');
    const d=document.querySelector('.history-dialog');d.showModal();
    d.querySelector('[data-history=placeholder]').hidden=true;d.querySelector('[data-history=detail]').hidden=false;
    d.querySelector('.history-events').textContent='connection.started\n'.repeat(150);
-   d.querySelector('.history-list').innerHTML='<button class="history-entry">发起协助 · 已结束</button>'.repeat(30);
-   d.querySelector('textarea').value='备注';
+   d.querySelector('.history-list').innerHTML='<button class="history-entry">发起协助\n2026/11/23 19:57:24 · 已结束</button>'.repeat(30);
+   d.querySelector('[data-history=title]').value='发起协助';
+   d.querySelector('[data-history=note]').value='备注';
    d.querySelector('[data-history=info]').textContent='session-merchant-'+ 'a'.repeat(64);
    d.querySelector('[data-history=loading]').textContent='已显示全部记录';
   });
@@ -59,7 +60,7 @@ const root=path.resolve(__dirname,'../internal/uiassets');
    const v=await page.locator(selector).evaluate(e=>{e.scrollTop=80;return {scroll:e.scrollTop,bar:getComputedStyle(e).scrollbarWidth}});
    assert.equal(v.bar,'none',selector);assert.ok(v.scroll>0,selector+' still scrolls');
   }
-  for(const viewport of [{width:1298,height:996},{width:850,height:550},{width:640,height:550},{width:320,height:550}]){
+  for(const viewport of [{width:1298,height:996},{width:866,height:664},{width:850,height:550},{width:640,height:550},{width:320,height:550}]){
    await page.setViewportSize(viewport);
    const dialog=page.locator('.history-dialog');
    await dialog.evaluate(e=>{e.scrollTop=0});
@@ -82,6 +83,14 @@ const root=path.resolve(__dirname,'../internal/uiassets');
    assert.ok(layout.width<=1,`history must not overflow horizontally at ${viewport.width}`);
    assert.equal(layout.heading,heading.y,'title and close button must remain fixed');
    assert.ok(layout.footer<layout.bottom&&layout.top>=0,'footer must stay inside the visible dialog');
+   const alignment=await page.locator('.history-dialog').evaluate(d=>{
+    const title=d.querySelector('.dialog-heading h2').getBoundingClientRect();
+    const close=d.querySelector('[data-history=close]').getBoundingClientRect();
+    const tools=d.querySelector('.history-tools').getBoundingClientRect();
+    return {centerDelta:Math.abs((title.top+title.bottom-close.top-close.bottom)/2),rightDelta:Math.abs(tools.right-close.right)};
+   });
+   assert.ok(alignment.centerDelta<=1,'close must align vertically with the dialog title');
+   assert.ok(alignment.rightDelta<=1,'close must align with the right edge of the toolbar');
    for(const selector of ['.history-list','.history-events']){
     const v=await page.locator(selector).evaluate(e=>{e.scrollTop=80;return {scroll:e.scrollTop,height:e.clientHeight}});
     assert.ok(v.height>0&&v.scroll>0,selector+' remains usable');
@@ -92,9 +101,55 @@ const root=path.resolve(__dirname,'../internal/uiassets');
      edge:e.getBoundingClientRect().bottom};
    });
    assert.ok(detail.bottom<=detail.edge+1,'detail status must remain reachable on short screens');
+   if(viewport.width>=850){
+    const space=await page.locator('.history-detail').evaluate(e=>{
+     const log=e.querySelector('.history-events').getBoundingClientRect();
+     const title=e.querySelector('[data-history=title]').getBoundingClientRect();
+     const save=e.querySelector('[data-history=save]').getBoundingClientRect();
+     return {ratio:log.height/e.clientHeight,sameRow:Math.abs(title.top-save.top)<8};
+    });
+    assert.ok(space.ratio>=0.5,`logs should occupy at least half the detail at ${viewport.width}`);
+    assert.ok(space.sameRow,'title and actions should share a row');
+   }
   }
   await page.setViewportSize({width:1298,height:996});
+  await page.locator('.history-dialog').evaluate(d=>{
+   for(const e of d.querySelectorAll('.history-list,.history-detail,.history-events'))e.scrollTop=0;
+  });
+  const close=page.locator('[data-history=close]');
+  assert.match(await close.innerText(),/关闭/,'close action needs a visible label');
+  const colors=await page.locator('.history-dialog').evaluate(d=>{
+   const bg=id=>getComputedStyle(d.querySelector(`[data-history=${id}]`)).backgroundColor;
+   return {save:bg('save'),create:bg('new'),remove:bg('delete'),close:bg('close')};
+  });
+  assert.equal(new Set(Object.values(colors)).size,4,'special actions need distinct visual treatments');
+  for(const id of ['save','new','delete','close']){
+   const button=page.locator(`[data-history=${id}]`);
+   for(const hover of [false,true]){
+    if(hover)await button.hover();
+    const contrast=await button.evaluate(e=>{
+     const luminance=color=>{
+      const c=color.match(/[\d.]+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+      return c[0]*0.2126+c[1]*0.7152+c[2]*0.0722;
+     };
+     const s=getComputedStyle(e),a=luminance(s.color),b=luminance(s.backgroundColor);
+     return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    });
+    assert.ok(contrast>=4.5,`${id} contrast must reach 4.5:1 (hover=${hover})`);
+   }
+   await page.mouse.move(0,0);
+  }
+  const note=page.locator('[data-history=note]');
+  await note.fill('检查后的备注，稍后跟进');
+  assert.equal(await note.getAttribute('type'),'text','note uses a single-line input');
+  assert.equal(await note.inputValue(),'检查后的备注，稍后跟进');
+  assert.ok(await note.getAttribute('placeholder'),'empty notes should explain the field');
   if(process.env.PAIRSHELL_SCREENSHOT)await page.screenshot({path:process.env.PAIRSHELL_SCREENSHOT});
-  console.log('Scroll layout: PASS (4 widths, fixed history shell, independent list/log scrolling, single-line verification, hidden bars)');
+  await close.click();
+  assert.equal(await page.locator('.history-dialog').evaluate(d=>d.open),false,'close returns to the client');
+  await page.locator('.history-dialog').evaluate(d=>d.showModal());
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.history-dialog').evaluate(d=>d.open),false,'Escape still closes history');
+  console.log('Scroll layout: PASS (5 sizes, compact editor, logs use at least half the detail, fixed shell, independent scrolling)');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

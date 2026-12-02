@@ -26,7 +26,14 @@ func (handler) Run(cmd string, _ io.Reader, out, err io.Writer) (int, error) {
 func (handler) Shell(io.Reader, io.Writer, uint32, uint32, <-chan sshbridge.Size) (int, error) {
 	return 0, nil
 }
-func TestPairPionSSH(t *testing.T) { testPairSSH(t, nil) }
+func TestPairPionSSH(t *testing.T) {
+	t.Setenv("PAIRSHELL_TRANSPORT", "webrtc")
+	testPairSSH(t, func(m *Merchant) {
+		if m.c.useTailcat {
+			t.Fatal("explicit WebRTC negotiated tailcat")
+		}
+	})
+}
 
 func testPairSSH(t *testing.T, after func(*Merchant)) {
 	t.Helper()

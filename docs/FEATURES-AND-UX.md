@@ -1,6 +1,6 @@
 # PairShell 功能与交互清单
 
-核对日期：2026-11-27。依据当前入口、授权门、执行器、传输及原生壳代码；不把构建成功当作生产验收。
+核对日期：2026-11-28。依据当前入口、授权门、执行器、传输及原生壳代码；不把构建成功当作生产验收。
 
 | 功能 | 商家端 | 客户端／限制 |
 |---|---|---|
@@ -8,13 +8,13 @@
 | 设备码配对 | 12 位单行分组输入、整串粘贴、Enter 连接 | 自动出码、复制、刷新、过期重试 |
 | 邀请配对 | 高级入口创建邀请 | 高级入口粘贴邀请，核对校验码 |
 | 身份核对 | 配对绑定临时身份、核对码 | 客户确认后才授予能力 |
-| 持续终端 | 一个 SSH PTY；方向键、补全、中断、粘贴、缩放 | macOS 原生 Shell／Unix PTY、Windows PowerShell／ConPTY |
+| 持续终端 | 保留 SSH 人工终端；新增最多 8 个共享终端标签页，Shell、目录和输出游标独立；方向键、补全、中断、粘贴、缩放 | macOS 原生 Shell／Unix PTY、Windows PowerShell／ConPTY；客户可切换只读观看各终端 |
 | 目录与输出 | 提示符由远端 Shell 生成，ANSI 输出保留 | 真实目录、交互程序与输出，不按命令逐条确认 |
 | 终端观看 | 商家操作 | 客户只读观看同一 PTY；保留尺寸、颜色、光标，缓冲有界 |
 | 控制会话 | 取消连接、结束、同窗口重新配对 | 允许一次、暂停新输入、恢复、结束；结束撤销旧授权 |
 | 链路 | 并行直连／中继候选、按 RTT 选优及探测切换 | 头部展示当前链路、RTT 与文字质量提示；不承诺所有 NAT 均能直连 |
-| CLI | connect、shell、merchant、proxy | host、customer、config；headless 接入适配器 |
-| MCP | stdio，会话绑定 | session_info、task_start/status/output/cancel、file_read/write 七工具；一次完整协助授权 |
+| CLI | connect、shell、merchant、proxy；terminal open/list/read/write/send-key/resize/close | host、customer、config；headless 接入适配器；Agent 终端操作需 AI 授权 |
+| MCP | stdio，会话绑定，共 14 个工具 | 原有七工具及 terminal_open/list/read/write/send_key/resize/close；持久终端可被双方实时观看 |
 | 独立任务 | 启动、状态、分页输出、取消、请求去重 | 可与持续终端同时使用，保留任务资源上限 |
 | 文件工具 | 受保护会话调用 | 真实路径、远程当前账号权限、大小限制、写入前摘要检查 |
 | 本机审计 | 输入意图、输出与控制事件 | 本地哈希链、任务／终端记录、verify 校验、转义 replay 回放 |

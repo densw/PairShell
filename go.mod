@@ -87,3 +87,6 @@ require (
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
 )
+
+// PairShell observer-only patch of the existing pinned tailcat dependency.
+replace github.com/tailscale/tailcat => ./third_party/tailcat

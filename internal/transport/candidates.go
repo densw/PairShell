@@ -94,7 +94,11 @@ func WaitCandidates(ctx context.Context, conn *Conn, peers []*Peer) (int, error)
 // MaintainCandidates compares independently authenticated direct and relay paths.
 // The initial path has no priority; lower recent median RTT wins subject to stability hysteresis.
 func MaintainCandidates(ctx context.Context, conn *Conn, peers []*Peer, active int, exhausted func()) {
-	names := []string{"direct", "relay"}
+	MaintainNamedCandidates(ctx, conn, peers, []string{"direct", "relay"}[:len(peers)], active, exhausted)
+}
+
+// MaintainNamedCandidates also supports one relay-only diagnostic path.
+func MaintainNamedCandidates(ctx context.Context, conn *Conn, peers []*Peer, names []string, active int, exhausted func()) {
 	selector := NewSelector(names[active])
 	fail := make([]int, len(peers))
 	samples := make([][]time.Duration, len(peers))
@@ -143,9 +147,13 @@ func MaintainCandidates(ctx context.Context, conn *Conn, peers []*Peer, active i
 			}
 		}
 		status := RouteStatus{Selected: names[active], RTTMillis: rtt[active].Milliseconds()}
-		status.Direct = PathStatus{fail[0] == 0, rtt[0].Milliseconds(), fail[0]}
-		if len(peers) > 1 {
-			status.Relay = PathStatus{fail[1] == 0, rtt[1].Milliseconds(), fail[1]}
+		for i, name := range names {
+			path := PathStatus{fail[i] == 0, rtt[i].Milliseconds(), fail[i]}
+			if name == "direct" {
+				status.Direct = path
+			} else {
+				status.Relay = path
+			}
 		}
 		conn.setRouteStatus(status)
 		if fail[active] >= 3 {

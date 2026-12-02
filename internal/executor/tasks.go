@@ -60,6 +60,8 @@ type Manager struct {
 	busy                bool
 	terminalClose       func() error
 	terminalView        terminalFeed
+	managedTerminals    map[string]*managedTerminal
+	managedOrder        []string
 }
 
 func New(root string, a Authorize, r Record) *Manager {
@@ -370,8 +372,10 @@ func (m *Manager) Close() error {
 	}
 	m.mu.Unlock()
 	if closeTerminal != nil {
+		// The legacy SSH PTY has a separate lifecycle.
 		go closeTerminal()
 	}
+	m.closeManagedTerminals()
 	if root != nil {
 		return root.Close()
 	}
